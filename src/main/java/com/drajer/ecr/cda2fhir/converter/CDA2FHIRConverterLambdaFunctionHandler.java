@@ -336,20 +336,21 @@ public class CDA2FHIRConverterLambdaFunctionHandler implements RequestHandler<Ma
 	private void validateRRFhir(String requestBody, String theBucketName, String theKeyPrefix, Context context) {
 		// URL where the request will be forwarded
 		String httpPostUrl = System.getenv("VALIDATION_URL");
+		context.getLogger().log("HTTP Post URL : " + httpPostUrl);
+		// Create a instance of httpClient and forward the request
+//		DefaultHttpClient httpClient = new DefaultHttpClient();
 
-//		System.out.println("requestBody :::::"+requestBody);
-		if (httpPostUrl == null) {
-			context.getLogger().log("VALIDATION_URL Environment variable not configured. Skip Validation.");
-		}else{
-			context.getLogger().log("HTTP Post URL : " + httpPostUrl);
-			// Create a instance of httpClient and forward the request
-	//		DefaultHttpClient httpClient = new DefaultHttpClient();
+		int timeout = 15;
+		RequestConfig config = RequestConfig.custom().setConnectTimeout(timeout * 1000)
+				.setConnectionRequestTimeout(timeout * 1000).setSocketTimeout(timeout * 1000).build();
+		CloseableHttpClient httpClient = HttpClientBuilder.create().setDefaultRequestConfig(config).build();
+		try {
+			StringBuilder outputStr = new StringBuilder();
 
-			int timeout = 300;
-			RequestConfig config = RequestConfig.custom().setConnectTimeout(timeout * 1000)
-					.setConnectionRequestTimeout(timeout * 1000).setSocketTimeout(timeout * 1000).build();
-			CloseableHttpClient httpClient = HttpClientBuilder.create().setDefaultRequestConfig(config).build();
-			try {
+			if (httpPostUrl == null) {
+				context.getLogger().log("VALIDATION_URL Environment variable not configured. Skip Validation.");
+				outputStr.append("VALIDATION_URL Environment variable not configured. Skip Validation.");
+			}else{	
 				// Add content type as application / json
 				HttpPost postRequest = new HttpPost(httpPostUrl);
 				postRequest.addHeader("accept", "application/xml");
@@ -384,7 +385,6 @@ public class CDA2FHIRConverterLambdaFunctionHandler implements RequestHandler<Ma
 					context.getLogger().log("Post Message response body: " + response.toString());
 					throw new RuntimeException("Failed : HTTP error code : " + response.getStatusLine().getStatusCode());
 				}
-				StringBuilder outputStr = new StringBuilder();
 				
 				context.getLogger().log("Response status code: "+response.getStatusLine().getStatusCode());
 
@@ -398,27 +398,28 @@ public class CDA2FHIRConverterLambdaFunctionHandler implements RequestHandler<Ma
 					}
 					br.close();
 				}
-				context.getLogger().log("Validation Output : " + outputStr.toString());
-				
-				context.getLogger().log("Write output to bucket : " + theBucketName);
-				context.getLogger().log("Write output to filename : " + theKeyPrefix);
-				this.writeFhirFile(outputStr.toString(), theBucketName, theKeyPrefix, context);
-				
-			} catch (ClientProtocolException e) {
-				context.getLogger().log("Failed with ClientProtocolException " + e.getMessage());
-				throw new RuntimeException("Failed with ClientProtocolException: " + e.getMessage());
+			}			
+			context.getLogger().log("Validation Output : " + outputStr.toString());
+			
+			context.getLogger().log("Write output to bucket : " + theBucketName);
+			context.getLogger().log("Write output to filename : " + theKeyPrefix);
+			this.writeFhirFile(outputStr.toString(), theBucketName, theKeyPrefix, context);
+			
+		} catch (ClientProtocolException e) {
+			context.getLogger().log("Failed with ClientProtocolException " + e.getMessage());
+			throw new RuntimeException("Failed with ClientProtocolException: " + e.getMessage());
+		} catch (IOException e) {
+			context.getLogger().log("Failed with IOException " + e.getMessage());
+			throw new RuntimeException("Failed with IOException: " + e.getMessage());
+		} finally {
+			context.getLogger().log("Closing HTTP Connection to " + httpPostUrl);
+			try {
+				httpClient.close();
 			} catch (IOException e) {
-				context.getLogger().log("Failed with IOException " + e.getMessage());
-				throw new RuntimeException("Failed with IOException: " + e.getMessage());
-			} finally {
-				context.getLogger().log("Closing HTTP Connection to " + httpPostUrl);
-				try {
-					httpClient.close();
-				} catch (IOException e) {
-					context.getLogger().log("Failed with close connection " + e.getMessage());
-				}
-
+				context.getLogger().log("Failed with close connection " + e.getMessage());
 			}
+
 		}
+
 	}
 }
